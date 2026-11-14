@@ -35,7 +35,7 @@ FAKE
 
 cat > "$tmp_dir/bin/prime-directive" <<'FAKE'
 #!/usr/bin/env zsh
-print -r -- "fake corpus"
+print -r -- '<prime-directive:document path="/fake.md"> fake corpus'
 FAKE
 
 chmod +x "$tmp_dir/bin/claude" "$tmp_dir/bin/prime-directive"
@@ -132,7 +132,7 @@ pd_args_file="$tmp_dir/pd-args"
 cat > "$tmp_dir/bin/prime-directive" <<FAKE
 #!/usr/bin/env zsh
 print -r -- "\$*" > "$pd_args_file"
-print -r -- "fake corpus"
+print -r -- '<prime-directive:document path="/fake.md"> fake corpus'
 FAKE
 chmod +x "$tmp_dir/bin/prime-directive"
 
@@ -172,7 +172,24 @@ omp >/dev/null 2>&1
 assert_init_args_contain "omp passes --host-max-bytes 42000 --host-max-line-bytes 640 to initialize" \
   "--host-max-bytes 42000 --host-max-line-bytes 640"
 assert_prompt_ends_with "omp hands the binary the corpus with nothing appended after it" \
-  "fake corpus"
+  '<prime-directive:document path="/fake.md"> fake corpus'
+
+# initialize can succeed with the protocol text and no corpus documents (an empty or unready index: two sessions on
+# 2026-10-28 started that way). omp refuses it like an empty output.
+cp "$tmp_dir/bin/prime-directive" "$tmp_dir/pd-with-documents"
+for no_docs in ' ' 'Concerns (0)'; do
+  print -r -- "#!/usr/bin/env zsh"$'\n'"print -r -- '$no_docs'" > "$tmp_dir/bin/prime-directive"
+  rm -f "$dump_file"
+  omp >/dev/null 2>&1
+  omp_status=$?
+  if (( omp_status != 0 )) && [[ ! -e "$dump_file" ]]; then
+    pass "omp refuses an initialize output with no corpus documents ('$no_docs')"
+  else
+    fail "omp refuses an initialize output with no corpus documents ('$no_docs')" \
+      "returned $omp_status; dump file $([[ -e "$dump_file" ]] && print -n written || print -n absent)"
+  fi
+done
+cp "$tmp_dir/pd-with-documents" "$tmp_dir/bin/prime-directive"
 
 
 # --- dsh (@deepseek-ai/dsh) --------------------------------------------------
@@ -267,7 +284,7 @@ fi
 # Restore the succeeding fake for anything added after this block.
 cat > "$tmp_dir/bin/prime-directive" <<'FAKE'
 #!/usr/bin/env zsh
-print -r -- "fake corpus"
+print -r -- '<prime-directive:document path="/fake.md"> fake corpus'
 FAKE
 
 if (( failures > 0 )); then

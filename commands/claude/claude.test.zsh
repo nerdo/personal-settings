@@ -18,6 +18,7 @@ dump_file="$tmp_dir/child-env"
 prompt_file="$tmp_dir/system-prompt"
 stdin_file="$tmp_dir/child-stdin"
 pd_args_file="$tmp_dir/pd-args"
+fake_corpus='<prime-directive:document path="/fake.md"> fake corpus'
 
 # A fake real `claude` later on PATH than bin/: it records what the command handed it. Paths are baked into the
 # script text, because the environment is what is under test.
@@ -39,7 +40,7 @@ $1
 FAKE
   chmod +x "$tmp_dir/real/prime-directive"
 }
-write_fake_prime_directive 'print -r -- "fake corpus"'
+write_fake_prime_directive 'print -r -- "<prime-directive:document path=\"/fake.md\"> fake corpus"'
 chmod +x "$tmp_dir/real/claude"
 
 PATH="$repo_dir/bin:$tmp_dir/real:$PATH"
@@ -86,7 +87,7 @@ args="$(child_args)"
 reset_dumps
 claude -p hi </dev/null >/dev/null 2>&1
 received="<no system prompt>"; [[ -e "$prompt_file" ]] && received="$(<"$prompt_file")"
-[[ "$received" == "fake corpus" ]] && pass "claude hands the real binary the corpus as --append-system-prompt" \
+[[ "$received" == "$fake_corpus" ]] && pass "claude hands the real binary the corpus as --append-system-prompt" \
   || fail "claude hands the real binary the corpus as --append-system-prompt" "binary received '$received'"
 
 args="$(child_args)"
@@ -122,7 +123,19 @@ claude_status=$?
   || fail "claude does not start the binary when prime-directive fails" "binary ran with '$(child_args)'"
 (( claude_status != 0 )) && pass "claude exits non-zero when prime-directive fails" \
   || fail "claude exits non-zero when prime-directive fails" "exit status $claude_status"
-write_fake_prime_directive 'print -r -- "fake corpus"'
+
+# 2026-10-28: initialize succeeded with the protocol text and no documents (empty or unready index), and the session
+# started without the corpus. Anything without a corpus document is refused like an empty output.
+for no_docs in 'print -r -- " "' 'print -r -- "Concerns (0)"; print -r -- "Required reading contents"'; do
+  reset_dumps
+  write_fake_prime_directive "$no_docs"
+  claude -p hi </dev/null >/dev/null 2>&1
+  claude_status=$?
+  [[ ! -e "$dump_file" ]] && (( claude_status != 0 )) \
+    && pass "claude refuses an initialize output with no corpus documents ($no_docs)" \
+    || fail "claude refuses an initialize output with no corpus documents ($no_docs)" "status $claude_status, binary ran: $([[ -e "$dump_file" ]] && echo yes || echo no)"
+done
+write_fake_prime_directive 'print -r -- "<prime-directive:document path=\"/fake.md\"> fake corpus"'
 
 # --- driven by the Claude Agent SDK (T3 Code) ----------------------------------------------------------------------
 
@@ -134,7 +147,7 @@ user_line='{"type":"user","message":{"role":"user","content":"hello \"there\" â€
 reset_dumps
 print -r -- "$init_line"$'\n'"$user_line" | claude --input-format stream-json --output-format stream-json >/dev/null 2>&1
 received="$(head -1 "$stdin_file" 2>/dev/null | jq -r '.request.appendSystemPrompt' 2>/dev/null)"
-[[ "$received" == "T3 TEXT"$'\n\n'"fake corpus" ]] \
+[[ "$received" == "T3 TEXT"$'\n\n'"$fake_corpus" ]] \
   && pass "under the SDK, the initialize request reaches the binary with the corpus after the SDK's own text" \
   || fail "under the SDK, the initialize request reaches the binary with the corpus after the SDK's own text" "binary received '$received'"
 
@@ -146,7 +159,7 @@ reset_dumps
 print -r -- '{"request_id":"r1","type":"control_request","request":{"subtype":"initialize"}}' \
   | claude --input-format stream-json --output-format stream-json >/dev/null 2>&1
 received="$(head -1 "$stdin_file" 2>/dev/null | jq -r '.request.appendSystemPrompt' 2>/dev/null)"
-[[ "$received" == "fake corpus" ]] && pass "under the SDK, an initialize request without append text gets the corpus alone" \
+[[ "$received" == "$fake_corpus" ]] && pass "under the SDK, an initialize request without append text gets the corpus alone" \
   || fail "under the SDK, an initialize request without append text gets the corpus alone" "binary received '$received'"
 
 # --- claude-tsi: the same command under another name ----------------------------------------------------------------

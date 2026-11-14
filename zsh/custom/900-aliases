@@ -52,6 +52,12 @@ _pd_is_subcommand() {
 # A --max-bytes already present in PRIME_DIRECTIVE_CLI_INIT_FLAGS wins, so an
 # override can still say something else. PRIME_DIRECTIVE_CLI_MAX_BYTES changes
 # only the default.
+# True when an `initialize` output holds at least one corpus document. The CLI can succeed with the protocol text and no
+# documents (an empty or unready index: two of nerdo's sessions on 2026-10-28, one handed a lone blank, one 15.5 KB with
+# `Concerns (0)` and an empty required-reading list), so a non-empty output alone is not a corpus.
+_pd_has_documents() {
+  [[ "$1" == *'<prime-directive:document '* ]]
+}
 _pd_init_flags() {
   local flags_str="${PRIME_DIRECTIVE_CLI_INIT_FLAGS:---required-reading-contents}"
   _PD_INIT_FLAGS=(${=flags_str})
@@ -128,6 +134,10 @@ omp() {
   }
   if [[ -z "$prompt" ]]; then
     echo "omp: prime-directive tools initialize returned no output; aborting" >&2
+    return 1
+  fi
+  if ! _pd_has_documents "$prompt"; then
+    echo "omp: prime-directive tools initialize returned no corpus documents (index empty or not ready?); aborting" >&2
     return 1
   fi
   with_secrets harness env -u KITTY_WINDOW_ID \

@@ -21,7 +21,8 @@ A caller's `LANGFUSE_TRACING_ENVIRONMENT` or `CLAUDE_CONFIG_DIR` wins over the d
    the real binary with the profile's keys.
 3. **The prime-directive corpus** goes into the system prompt as `--append-system-prompt`, built by
    `prime-directive tools initialize` with the flags and ceilings in `zsh/custom/900-aliases` (shared with `omp`). When
-   that fails or prints nothing, Claude does not start.
+   that fails, prints nothing, or prints no corpus document (`<prime-directive:document `; an empty or unready index
+   once gave sessions the protocol text alone), Claude does not start.
 4. **Under the Claude Agent SDK** (`--input-format stream-json`, how T3 Code runs Claude), the SDK's `initialize`
    control request carries its own `appendSystemPrompt`, and Claude Code then drops the command line's. So the corpus
    is also added to that request, after the SDK's own text. Every other input line passes through untouched.

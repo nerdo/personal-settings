@@ -29,7 +29,7 @@ dump_file="$tmp_dir/child-env"
 for name in npm npx bun bunx gh jira semgrep spock-me claude omp dsh prime-directive plain; do
   print -r -- "#!/usr/bin/env zsh
 env > '$dump_file'
-[[ \${0:t} == prime-directive ]] && print 'fake corpus'
+[[ \${0:t} == prime-directive ]] && print '<prime-directive:document path=\"/fake.md\"> fake corpus'
 true" > "$tmp_dir/bin/$name"
   chmod +x "$tmp_dir/bin/$name"
 done

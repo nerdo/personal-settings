@@ -13,7 +13,8 @@
 # 2. Management subcommands (`claude mcp …`, `claude plugin …`) go straight to the real binary with the profile's keys:
 #    their parsers reject --append-system-prompt.
 # 3. Otherwise it bakes the prime-directive corpus into the system prompt (`prime-directive tools initialize`, the
-#    flags and ceilings in zsh/custom/900-aliases) and fails loudly, never starting Claude with an empty prompt.
+#    flags and ceilings in zsh/custom/900-aliases) and fails loudly, never starting Claude with an empty prompt or one
+#    without corpus documents.
 # 4. Under the Claude Agent SDK (`--input-format stream-json`, as T3 Code runs it), the SDK's initialize control
 #    request carries its own appendSystemPrompt, and Claude Code then drops the CLI's --append-system-prompt. So the
 #    corpus is also added to that request, after the SDK's own text. Every other input line passes through untouched.
@@ -44,7 +45,7 @@ if [[ -z "$real" ]]; then
 fi
 [[ -n "$real" ]] || { print -u2 "$name: no claude binary on PATH besides $self"; exit 127 }
 
-# The prime-directive helpers and ceilings shared with omp: _pd_is_subcommand, _pd_init_flags,
+# The prime-directive helpers and ceilings shared with omp: _pd_is_subcommand, _pd_has_documents, _pd_init_flags,
 # _PD_CLAUDE_SUBCOMMANDS, _PD_CLAUDE_CEILING_BYTES. The file only defines them.
 source "$repo/zsh/custom/900-aliases"
 
@@ -65,6 +66,8 @@ prompt="$(prime-directive tools initialize "${_PD_INIT_FLAGS[@]}" --host-max-byt
   exit 1
 }
 [[ -n "$prompt" ]] || { print -u2 "$name: prime-directive tools initialize returned no output; aborting"; exit 1 }
+_pd_has_documents "$prompt" || {
+  print -u2 "$name: prime-directive tools initialize returned no corpus documents (index empty or not ready?); aborting"; exit 1 }
 
 # Copies standard input line by line, adding the corpus to the SDK's initialize request.
 merge_initialize() {
