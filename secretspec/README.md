@@ -12,7 +12,7 @@ shell. Names and paths only; values never live in this repository.
 - The commands that load their own profile are programs, not shell functions, so programs outside zsh (Orca running
   `gh`) get the keys too: `bin/gh`, `npm+`, `npx+`, `bun+`, `bunx+`, `jira+`, `semgrep+` and `spock-me+` link to
   [`commands/with-secrets`](../commands/with-secrets/README.md); `claude` and `claude-tsi` to `commands/claude`. A
-  `+` marks keys that are only for a person typing the command: plain `npm` or `bun` runs with no keys.
+  `+` marks keys that are only for a person typing the command: plain `npm` or `bun` runs with no keys. When a command may need auth, run `<program>+` first; the plain program has no keys. `with_secrets PROFILE PROGRAM` is the verbose form, for a one-off or a program with no link yet.
 - [`not-exported`](not-exported): the names `zsh/custom/100-secrets` no longer exports.
 
 - [`sec.zsh`](sec.zsh): `sec` to read and change keys in OpenBao without a value on a command line, in history or
