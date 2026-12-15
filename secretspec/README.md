@@ -4,13 +4,13 @@ Dannel's keys, loaded per command from OpenBao (`kv/dannel/…` on `scrts.strflt
 shell. Names and paths only; values never live in this repository.
 
 - [`secretspec.toml`](secretspec.toml): one profile per command (`claude`, `claude-tsi`, `harness` for omp and dsh,
-  `npm` for npm/npx/bun/bunx, `gh`, `jira`, `semgrep`, `spock-me`), and on-demand profiles no command loads by itself
+  `npm` for npm/npx/bun/bunx, `gh`, `jira`, `semgrep`, `spock-me`, `vercel`, `neonctl`), and on-demand profiles no command loads by itself
   (`openai`, `slack`, `coolify`, `github-mcp`): `with_secrets openai <command>`. Login: the `dannel` AppRole login SecretSpec reads from
   the Keychain (`strflt-openbao-dannel`); cache: the keyring, 1 day.
 - [`aliases.zsh`](aliases.zsh): `with_secrets PROFILE PROGRAM [ARGS…]`, loaded by `zsh/custom/150-secretspec`;
   `omp` and `dsh` in `zsh/custom/900-aliases` use it.
 - The commands that load their own profile are programs, not shell functions, so programs outside zsh (Orca running
-  `gh`) get the keys too: `bin/gh`, `npm+`, `npx+`, `bun+`, `bunx+`, `jira+`, `semgrep+` and `spock-me+` link to
+  `gh`) get the keys too: `bin/gh`, `npm+`, `npx+`, `bun+`, `bunx+`, `jira+`, `semgrep+`, `spock-me+`, `vercel+` and `neonctl+` link to
   [`commands/with-secrets`](../commands/with-secrets/README.md); `claude` and `claude-tsi` to `commands/claude`. A
   `+` marks keys that are only for a person typing the command: plain `npm` or `bun` runs with no keys. When a command may need auth, run `<program>+` first; the plain program has no keys. `with_secrets PROFILE PROGRAM` is the verbose form, for a one-off or a program with no link yet.
 - [`not-exported`](not-exported): the names `zsh/custom/100-secrets` no longer exports.
