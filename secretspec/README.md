@@ -16,11 +16,13 @@ shell. Names and paths only; values never live in this repository.
 - [`not-exported`](not-exported): the names `zsh/custom/100-secrets` no longer exports.
 
 - [`sec.zsh`](sec.zsh): `sec` to read and change keys in OpenBao without a value on a command line, in history or
-  on screen: `sec ls [PATH]`, `sec fields ITEM`, `sec get ITEM FIELD` (clipboard at a terminal, cleared after 45 s;
-  stdout in a pipe), `sec set ITEM FIELD` (from a pipe, `pbpaste | sec set …`, or a hidden prompt; keeps the item's
-  other fields and clears SecretSpec's cache). Old versions and rollback: the web interface or `bao kv rollback`.
+  on screen: `sec ls PATH`, `sec fields PATH`, `sec get PATH FIELD` (clipboard at a terminal, cleared after 45 s;
+  stdout in a pipe), `sec set PATH FIELD` (from a pipe, `pbpaste | sec set …`, or a hidden prompt; keeps the item's
+  other fields and clears SecretSpec's cache). PATH is the whole OpenBao path, mount first, and nothing is put in
+  front of it: `sec set kv/dannel/neon/app/production DATABASE_URL`. Any path the login may use works, not only
+  `kv/dannel/…`; a path it cannot read fails with a message naming the path. Old versions and rollback: the web interface or `bao kv rollback`.
 
-To rotate a key: `pbpaste | sec set <item> <FIELD>`, then check the command that uses it.
+To rotate a key: `pbpaste | sec set kv/dannel/<item> <FIELD>`, then check the command that uses it.
 
 To give a command its keys (type `terraform+`, not `with_secrets …`): add a profile named after the command,
 with each key and its `refs` (OpenBao item and field), to `secretspec.toml`; add

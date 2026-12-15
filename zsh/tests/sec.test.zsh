@@ -25,7 +25,7 @@ for i in {1..100}; do curl -s -o /dev/null "$addr/v1/sys/health" && break; sleep
 root() { curl -sS -H 'X-Vault-Token: root' "$@"; }
 root -X POST --data '{"type":"kv","options":{"version":"2"}}' "$addr/v1/sys/mounts/kv" >/dev/null
 root -X POST --data '{"type":"approle"}' "$addr/v1/sys/auth/approle" >/dev/null
-root -X PUT --data "$(jq -n '{policy: "path \"kv/data/dannel/*\" { capabilities = [\"create\",\"read\",\"update\",\"patch\"] }\npath \"kv/metadata/dannel/*\" { capabilities = [\"read\",\"list\"] }\npath \"kv/metadata/dannel/\" { capabilities = [\"list\"] }"}')" "$addr/v1/sys/policies/acl/dannel" >/dev/null
+root -X PUT --data "$(jq -n '{policy: "path \"kv/data/dannel/*\" { capabilities = [\"create\",\"read\",\"update\",\"patch\"] }\npath \"kv/metadata/dannel/*\" { capabilities = [\"read\",\"list\"] }\npath \"kv/metadata/dannel/\" { capabilities = [\"list\"] }\npath \"kv/data/shared/*\" { capabilities = [\"create\",\"read\",\"update\",\"patch\"] }\npath \"kv/metadata/shared/*\" { capabilities = [\"read\",\"list\"] }"}')" "$addr/v1/sys/policies/acl/dannel" >/dev/null
 root -X POST --data '{"token_policies":["dannel"]}' "$addr/v1/auth/approle/role/dannel" >/dev/null
 role_id=$(root "$addr/v1/auth/approle/role/dannel/role-id" | jq -r .data.role_id)
 secret_id=$(root -X POST "$addr/v1/auth/approle/role/dannel/secret-id" | jq -r .data.secret_id)
@@ -46,45 +46,72 @@ export SEC_BAO_ADDR="$addr"
 
 source "$repo_dir/secretspec/sec.zsh"
 
-stored() { root "$addr/v1/kv/data/dannel/$1" | jq -r --arg f "$2" '.data.data[$f] // "<missing>"'; }
+# A full path, mount first (kv/dannel/github), read with the root token, not through sec.
+stored() { root "$addr/v1/kv/data/${1#kv/}" | jq -r --arg f "$2" '.data.data[$f] // "<missing>"'; }
+# Written with the root token, so the read tests below check the path sec reads, not the path sec set wrote.
+root -X POST --data '{"data":{"TOKEN":"fx-seeded","OTHER":"fx-seeded-2"}}' "$addr/v1/kv/data/dannel/seeded" >/dev/null
 tokens() { root -X LIST "$addr/v1/auth/token/accessors" | jq '.data.keys | length'; }
 
-print -rn -- "fx-value-1" | sec set github GITHUB_PERSONAL_ACCESS_TOKEN >/dev/null 2>&1
-[[ "$(stored github GITHUB_PERSONAL_ACCESS_TOKEN)" == fx-value-1 ]] && pass "sec set stores a piped value in the field" \
-  || fail "sec set stores a piped value in the field" "stored: $(stored github GITHUB_PERSONAL_ACCESS_TOKEN)"
+print -rn -- "fx-value-1" | sec set kv/dannel/github GITHUB_PERSONAL_ACCESS_TOKEN >/dev/null 2>&1
+[[ "$(stored kv/dannel/github GITHUB_PERSONAL_ACCESS_TOKEN)" == fx-value-1 ]] && pass "sec set stores a piped value in the field" \
+  || fail "sec set stores a piped value in the field" "stored: $(stored kv/dannel/github GITHUB_PERSONAL_ACCESS_TOKEN)"
 
-print -r -- "fx-other" | sec set github GITHUB_MCP_TOKEN >/dev/null 2>&1
-[[ "$(stored github GITHUB_PERSONAL_ACCESS_TOKEN)" == fx-value-1 ]] && pass "sec set keeps the item's other fields" \
-  || fail "sec set keeps the item's other fields" "first field now: $(stored github GITHUB_PERSONAL_ACCESS_TOKEN)"
+print -r -- "fx-other" | sec set kv/dannel/github GITHUB_MCP_TOKEN >/dev/null 2>&1
+[[ "$(stored kv/dannel/github GITHUB_PERSONAL_ACCESS_TOKEN)" == fx-value-1 ]] && pass "sec set keeps the item's other fields" \
+  || fail "sec set keeps the item's other fields" "first field now: $(stored kv/dannel/github GITHUB_PERSONAL_ACCESS_TOKEN)"
 
-[[ "$(stored github GITHUB_MCP_TOKEN)" == fx-other ]] && pass "sec set drops the trailing newline a pipe adds" \
-  || fail "sec set drops the trailing newline a pipe adds" "stored: ${(qqq)$(stored github GITHUB_MCP_TOKEN)}"
+[[ "$(stored kv/dannel/github GITHUB_MCP_TOKEN)" == fx-other ]] && pass "sec set drops the trailing newline a pipe adds" \
+  || fail "sec set drops the trailing newline a pipe adds" "stored: ${(qqq)$(stored kv/dannel/github GITHUB_MCP_TOKEN)}"
 
 rg -q -- 'cache clear' "$calls" 2>/dev/null && pass "sec set clears SecretSpec's cache" \
   || fail "sec set clears SecretSpec's cache" "secretspec calls: $(cat "$calls" 2>/dev/null)"
 
-out="$(sec set github GITHUB_MCP_TOKEN 2>&1 <<< "fx-secret-out")"
+out="$(sec set kv/dannel/github GITHUB_MCP_TOKEN 2>&1 <<< "fx-secret-out")"
 [[ $out != *fx-secret-out* ]] && pass "sec set prints no value" || fail "sec set prints no value" "output contained the value"
 
-[[ "$(sec get github GITHUB_PERSONAL_ACCESS_TOKEN | cat)" == fx-value-1 ]] && pass "sec get writes the value to a pipe" \
+[[ "$(sec get kv/dannel/seeded TOKEN | cat)" == fx-seeded ]] && pass "sec get writes the value to a pipe" \
   || fail "sec get writes the value to a pipe" "pipe received something else"
 
-rm -f "$clip"; out="$(sec get -c github GITHUB_PERSONAL_ACCESS_TOKEN 2>&1)"
-[[ "$(cat "$clip" 2>/dev/null)" == fx-value-1 ]] && pass "sec get -c puts the value on the clipboard" \
+rm -f "$clip"; out="$(sec get -c kv/dannel/seeded TOKEN 2>&1)"
+[[ "$(cat "$clip" 2>/dev/null)" == fx-seeded ]] && pass "sec get -c puts the value on the clipboard" \
   || fail "sec get -c puts the value on the clipboard" "clipboard: $(cat "$clip" 2>/dev/null)"
-[[ $out != *fx-value-1* ]] && pass "sec get -c prints no value" || fail "sec get -c prints no value" "output contained the value"
+[[ $out != *fx-seeded* ]] && pass "sec get -c prints no value" || fail "sec get -c prints no value" "output contained the value"
 
-rm -f "$clip"; SEC_CLIP_SECONDS=1 sec get -c github GITHUB_PERSONAL_ACCESS_TOKEN >/dev/null 2>&1; sleep 2
+rm -f "$clip"; SEC_CLIP_SECONDS=1 sec get -c kv/dannel/seeded TOKEN >/dev/null 2>&1; sleep 2
 [[ -z "$(cat "$clip" 2>/dev/null)" ]] && pass "the clipboard is cleared after SEC_CLIP_SECONDS" \
   || fail "the clipboard is cleared after SEC_CLIP_SECONDS" "clipboard still holds a value"
 
-[[ "$(sec ls 2>/dev/null)" == *github* ]] && pass "sec ls lists item names" || fail "sec ls lists item names" "got: $(sec ls 2>&1)"
+[[ "$(sec ls kv/dannel 2>/dev/null)" == *seeded* ]] && pass "sec ls lists item names" || fail "sec ls lists item names" "got: $(sec ls kv/dannel 2>&1)"
 
-f="$(sec fields github 2>/dev/null | sort | paste -sd' ' -)"
-[[ $f == "GITHUB_MCP_TOKEN GITHUB_PERSONAL_ACCESS_TOKEN" ]] && pass "sec fields lists field names, not values" \
+f="$(sec fields kv/dannel/seeded 2>/dev/null | sort | paste -sd' ' -)"
+[[ $f == "OTHER TOKEN" ]] && pass "sec fields lists field names, not values" \
   || fail "sec fields lists field names, not values" "got: $f"
 
-before=$(tokens); sec get github GITHUB_PERSONAL_ACCESS_TOKEN >/dev/null 2>&1; after=$(tokens)
+before=$(tokens); sec get kv/dannel/seeded TOKEN >/dev/null 2>&1; after=$(tokens)
 (( after == before )) && pass "sec leaves no login token behind" || fail "sec leaves no login token behind" "tokens before $before, after $after"
+
+# The path is the whole OpenBao path, mount first: nothing is put in front of it.
+print -rn -- "fx-no-mount" | sec set neon/app DATABASE_URL >/dev/null 2>&1; code=$?
+(( code != 0 )) && pass "sec set fails on a path that does not start with its mount" \
+  || fail "sec set fails on a path that does not start with its mount" "exit $code; kv/dannel/neon/app holds: $(stored kv/dannel/neon/app DATABASE_URL)"
+
+print -rn -- "fx-shared" | sec set kv/shared/team API_KEY >/dev/null 2>&1
+[[ "$(stored kv/shared/team API_KEY)" == fx-shared ]] && pass "sec set reaches a path outside kv/dannel that the login may write" \
+  || fail "sec set reaches a path outside kv/dannel that the login may write" "kv/shared/team holds: $(stored kv/shared/team API_KEY)"
+
+sec get neon/app DATABASE_URL >/dev/null 2>&1; code=$?
+(( code != 0 )) && pass "sec get fails on a path it cannot read" || fail "sec get fails on a path it cannot read" "exit $code"
+
+err="$(sec get neon/app DATABASE_URL 2>&1 >/dev/null)"
+[[ $err == *neon/app* ]] && pass "sec get names the path it could not read" || fail "sec get names the path it could not read" "stderr: $err"
+
+sec fields neon/app >/dev/null 2>&1; code=$?
+(( code != 0 )) && pass "sec fields fails on a path it cannot read" || fail "sec fields fails on a path it cannot read" "exit $code"
+
+sec ls neon >/dev/null 2>&1; code=$?
+(( code != 0 )) && pass "sec ls fails on a path it cannot list" || fail "sec ls fails on a path it cannot list" "exit $code"
+
+sec ls >/dev/null 2>&1; code=$?
+(( code == 2 )) && pass "sec ls with no path prints its usage and exits 2" || fail "sec ls with no path prints its usage and exits 2" "exit $code"
 
 (( failures == 0 )) && print -r -- "all assertions passed" || { print -r -- "$failures assertion(s) failed"; exit 1; }
