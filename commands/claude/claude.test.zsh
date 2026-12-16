@@ -27,7 +27,7 @@ cat > "$tmp_dir/real/claude" <<FAKE
 print -r -- "ARGS: \$*" > "$dump_file"
 env >> "$dump_file"
 rm -f "$prompt_file"
-[[ "\$1" == --append-system-prompt ]] && print -r -- "\$2" > "$prompt_file"
+[[ "\$1" == --append-system-prompt-file ]] && cat -- "\$2" > "$prompt_file"
 stdout_tty=no; [[ -t 1 ]] && stdout_tty=yes; print -r -- "STDOUT_TTY=\$stdout_tty" >> "$dump_file"
 [[ -t 0 ]] || cat > "$stdin_file"
 true
@@ -53,6 +53,8 @@ export SECRETSPEC_PROVIDER="dotenv:$_ss_fixture"
 
 # Started from Dannel's interactive shell unless a test says otherwise.
 export SETTINGS_ZSHRC_LOADED=1
+# The corpus files the command writes go to the test's own folder, never the account's cache.
+export XDG_CACHE_HOME="$tmp_dir/cache"
 unset LANGFUSE_TRACING_ENVIRONMENT CLAUDE_CONFIG_DIR
 
 child_env_value() {
@@ -88,8 +90,8 @@ args="$(child_args)"
 reset_dumps
 claude -p hi </dev/null >/dev/null 2>&1
 received="<no system prompt>"; [[ -e "$prompt_file" ]] && received="$(<"$prompt_file")"
-[[ "$received" == "$fake_corpus" ]] && pass "claude hands the real binary the corpus as --append-system-prompt" \
-  || fail "claude hands the real binary the corpus as --append-system-prompt" "binary received '$received'"
+[[ "$received" == "$fake_corpus" ]] && pass "claude hands the real binary the corpus in a file, through --append-system-prompt-file" \
+  || fail "claude hands the real binary the corpus in a file, through --append-system-prompt-file" "binary received '$received'"
 
 args="$(child_args)"
 [[ "$args" == *" -p hi" ]] && pass "claude passes its own arguments after the system prompt" \
@@ -181,6 +183,29 @@ print -r -- '{"request_id":"r1","type":"control_request","request":{"subtype":"i
 received="$(head -1 "$stdin_file" 2>/dev/null | jq -r '.request.appendSystemPrompt' 2>/dev/null)"
 [[ "$received" == "$fake_corpus" ]] && pass "under the SDK, an initialize request without append text gets the corpus alone" \
   || fail "under the SDK, an initialize request without append text gets the corpus alone" "binary received '$received'"
+
+# --- a corpus over Linux's 131,072-byte limit for one argument --------------------------------------------------------
+
+# 2026-12-15: nerdo's corpus reached 131,116 bytes and claude failed with "run_real_tty:7: argument list too long:
+# secretspec". Linux refuses any one argument or environment string over 131,072 bytes (MAX_ARG_STRLEN).
+empty=""
+big_body="${(l:200000::x:)empty}"
+big_corpus="<prime-directive:document path=\"/fake.md\"> $big_body"
+write_fake_prime_directive "print -r -- '$big_corpus'"
+
+reset_dumps
+claude -p hi </dev/null >/dev/null 2>&1
+received=0; [[ -e "$prompt_file" ]] && received="$(wc -c < "$prompt_file" | tr -d ' ')"
+[[ "$received" == "${#big_corpus}" ]] && pass "claude hands the real binary a corpus over the argument limit whole" \
+  || fail "claude hands the real binary a corpus over the argument limit whole" "binary received $received bytes of ${#big_corpus}"
+
+reset_dumps
+print -r -- "$init_line" | claude --input-format stream-json --output-format stream-json >/dev/null 2>&1
+received="$(head -1 "$stdin_file" 2>/dev/null | jq -r '.request.appendSystemPrompt' 2>/dev/null)"
+[[ "$received" == "T3 TEXT"$'\n\n'"$big_corpus" ]] \
+  && pass "under the SDK, a corpus over the argument limit reaches the initialize request whole" \
+  || fail "under the SDK, a corpus over the argument limit reaches the initialize request whole" "binary received ${#received} bytes"
+write_fake_prime_directive 'print -r -- "<prime-directive:document path=\"/fake.md\"> fake corpus"'
 
 # --- claude-tsi: the same command under another name ----------------------------------------------------------------
 
