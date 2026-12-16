@@ -23,6 +23,9 @@ A caller's `LANGFUSE_TRACING_ENVIRONMENT` or `CLAUDE_CONFIG_DIR` wins over the d
    `prime-directive tools initialize` with the flags and ceilings in `zsh/custom/900-aliases` (shared with `omp`). When
    that fails, prints nothing, or prints no corpus document (`<prime-directive:document `; an empty or unready index
    once gave sessions the protocol text alone), Claude does not start.
+   The corpus reaches Claude as a file, `--append-system-prompt-file ~/.cache/prime-directive/prompts/<sha256>.md`
+   (`_pd_write_prompt_file`, shared with `omp`). Linux refuses one argument over 131,072 bytes, and on 2026-12-15
+   nerdo's corpus reached 131,116 bytes ("argument list too long"). Files unused for 30 days are deleted.
 4. **Under the Claude Agent SDK** (`--input-format stream-json`, how T3 Code runs Claude), the SDK's `initialize`
    control request carries its own `appendSystemPrompt`, and Claude Code then drops the command line's. So the corpus
    is also added to that request, after the SDK's own text. Every other input line passes through untouched.
