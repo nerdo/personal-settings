@@ -28,7 +28,8 @@ print -r -- "ARGS: \$*" > "$dump_file"
 env >> "$dump_file"
 rm -f "$prompt_file"
 [[ "\$1" == --append-system-prompt ]] && print -r -- "\$2" > "$prompt_file"
-cat > "$stdin_file"
+stdout_tty=no; [[ -t 1 ]] && stdout_tty=yes; print -r -- "STDOUT_TTY=\$stdout_tty" >> "$dump_file"
+[[ -t 0 ]] || cat > "$stdin_file"
 true
 FAKE
 
@@ -136,6 +137,25 @@ for no_docs in 'print -r -- " "' 'print -r -- "Concerns (0)"; print -r -- "Requi
     || fail "claude refuses an initialize output with no corpus documents ($no_docs)" "status $claude_status, binary ran: $([[ -e "$dump_file" ]] && echo yes || echo no)"
 done
 write_fake_prime_directive 'print -r -- "<prime-directive:document path=\"/fake.md\"> fake corpus"'
+
+# --- standard input and the terminal (SecretSpec 0.22 pipes the child's output) ---------------------------------------
+
+# A script piping a prompt in: the input is a pipe, so the real binary gets it as it was sent, and the run ends.
+reset_dumps
+print -r -- 'piped prompt' | timeout 20 claude -p >/dev/null 2>&1; piped_status=$?
+(( piped_status == 0 )) && pass "claude with piped input ends with the real binary's exit status" \
+  || fail "claude with piped input ends with the real binary's exit status" "exit status $piped_status (124 is the 20-second timeout)"
+
+received="$(cat "$stdin_file" 2>/dev/null)"
+[[ "$received" == 'piped prompt' ]] && pass "claude with piped input hands the real binary that input unchanged" \
+  || fail "claude with piped input hands the real binary that input unchanged" "binary received '${received:-<nothing>}'"
+
+# A person at a terminal: SecretSpec pipes the child's output, so the command gives the real binary a terminal again.
+reset_dumps
+timeout 20 python3 -c 'import pty, sys; pty.spawn(sys.argv[1:])' claude -p hi </dev/null >/dev/null 2>&1
+received="$(child_env_value STDOUT_TTY)"
+[[ "$received" == yes ]] && pass "claude started in a terminal gives the real binary a terminal for its output" \
+  || fail "claude started in a terminal gives the real binary a terminal for its output" "STDOUT_TTY=$received"
 
 # --- driven by the Claude Agent SDK (T3 Code) ----------------------------------------------------------------------
 

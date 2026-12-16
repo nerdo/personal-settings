@@ -61,12 +61,10 @@ run_real() {
 # detection and buffering in interactive programs"). Claude Code then sees a
 # pipe instead of a terminal and enters --print mode. Wrap the real binary in a
 # PTY so it sees a terminal while SecretSpec still filters the output.
-# Interactive launch. SecretSpec 0.22.0 pipes the child's stdout and stderr to
-# redact secrets (CHANGELOG: "Filtering uses pipes, which can change terminal
-# detection and buffering in interactive programs"). Claude Code then sees a
-# pipe instead of a terminal and enters --print mode. Wrap the real binary in a
-# PTY so it sees a terminal while SecretSpec still filters the output.
+# Only a person at a terminal gets the PTY. Piped input or output goes straight to the binary: inside a PTY, piped
+# input never reaches end of file and is echoed back, so `echo … | claude -p` hung.
 run_real_tty() {
+  [[ -t 0 && -t 1 ]] || run_real "$@"
   if [[ $OSTYPE == darwin* ]]; then
     exec secretspec -f "$repo/secretspec/secretspec.toml" run --profile "$profile" --reason "$name (settings command)" -- \
       env LANGFUSE_TRACING_ENVIRONMENT="${LANGFUSE_TRACING_ENVIRONMENT:-$langfuse_env}" \
