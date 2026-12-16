@@ -56,6 +56,31 @@ run_real() {
     "$real" "$@"
 }
 
+# Interactive launch. SecretSpec 0.22.0 pipes the child's stdout and stderr to
+# redact secrets (CHANGELOG: "Filtering uses pipes, which can change terminal
+# detection and buffering in interactive programs"). Claude Code then sees a
+# pipe instead of a terminal and enters --print mode. Wrap the real binary in a
+# PTY so it sees a terminal while SecretSpec still filters the output.
+# Interactive launch. SecretSpec 0.22.0 pipes the child's stdout and stderr to
+# redact secrets (CHANGELOG: "Filtering uses pipes, which can change terminal
+# detection and buffering in interactive programs"). Claude Code then sees a
+# pipe instead of a terminal and enters --print mode. Wrap the real binary in a
+# PTY so it sees a terminal while SecretSpec still filters the output.
+run_real_tty() {
+  if [[ $OSTYPE == darwin* ]]; then
+    exec secretspec -f "$repo/secretspec/secretspec.toml" run --profile "$profile" --reason "$name (settings command)" -- \
+      env LANGFUSE_TRACING_ENVIRONMENT="${LANGFUSE_TRACING_ENVIRONMENT:-$langfuse_env}" \
+      CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$config_dir}" \
+      /usr/bin/script -q /dev/null "$real" "$@"
+  elif command -v python3 >/dev/null 2>&1 && [[ -f "$repo/commands/claude/pty_exec.py" ]]; then
+    exec secretspec -f "$repo/secretspec/secretspec.toml" run --profile "$profile" --reason "$name (settings command)" -- \
+      env LANGFUSE_TRACING_ENVIRONMENT="${LANGFUSE_TRACING_ENVIRONMENT:-$langfuse_env}" \
+      CLAUDE_CONFIG_DIR="${CLAUDE_CONFIG_DIR:-$config_dir}" \
+      python3 "$repo/commands/claude/pty_exec.py" "$real" "$@"
+  fi
+  run_real "$@"
+}
+
 if (( $# > 0 )) && _pd_is_subcommand "$1" "${_PD_CLAUDE_SUBCOMMANDS[@]}"; then
   run_real "$@"
 fi
@@ -91,4 +116,4 @@ done
 if (( sdk )); then
   run_real --append-system-prompt "$prompt" "$@" < <(merge_initialize)
 fi
-run_real --append-system-prompt "$prompt" "$@"
+run_real_tty --append-system-prompt "$prompt" "$@"
