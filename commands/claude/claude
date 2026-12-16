@@ -92,25 +92,9 @@ prompt="$(prime-directive tools initialize "${_PD_INIT_FLAGS[@]}" --host-max-byt
 _pd_has_documents "$prompt" || {
   print -u2 "$name: prime-directive tools initialize returned no corpus documents (index empty or not ready?); aborting"; exit 1 }
 
-# The corpus goes to the binary as a file. Linux refuses one argument or environment string over 131,072 bytes
-# (MAX_ARG_STRLEN): on 2026-12-15 nerdo's corpus reached 131,116 bytes and claude failed with "run_real_tty:7: argument
-# list too long: secretspec". The file is named by its SHA-256, written whole before it gets that name, and kept 30 days
-# after its last use. Claude Code reads it once, at startup.
-prompt_dir="${XDG_CACHE_HOME:-$HOME/.cache}/prime-directive/prompts"
-write_prompt_file() {
-  local sum tmp
-  mkdir -p "$prompt_dir" && chmod 700 "$prompt_dir" || return 1
-  sum="$(print -rn -- "$prompt" | { sha256sum 2>/dev/null || shasum -a 256 } | cut -d' ' -f1)"
-  [[ -n "$sum" ]] || return 1
-  prompt_file="$prompt_dir/$sum.md"
-  if [[ ! -s "$prompt_file" ]]; then
-    tmp="$(mktemp "$prompt_dir/.write.XXXXXX")" && print -rn -- "$prompt" > "$tmp" && mv -f "$tmp" "$prompt_file" || return 1
-  fi
-  touch "$prompt_file"
-  find "$prompt_dir" -maxdepth 1 -name '*.md' -mtime +30 -delete 2>/dev/null
-  return 0
-}
-write_prompt_file || { print -u2 "$name: could not write the corpus to $prompt_dir; aborting"; exit 1 }
+# The corpus goes to the binary as a file (_pd_write_prompt_file in zsh/custom/900-aliases says why).
+_pd_write_prompt_file "$prompt" || { print -u2 "$name: could not write the corpus to a file; aborting"; exit 1 }
+prompt_file="$REPLY"
 
 # Copies standard input line by line, adding the corpus to the SDK's initialize request.
 merge_initialize() {

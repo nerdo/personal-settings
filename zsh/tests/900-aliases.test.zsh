@@ -18,6 +18,8 @@ fail() { print -r -- "FAIL - $1"; print -r -- "       $2"; (( failures++ )) }
 tmp_dir="$(mktemp -d)"
 trap 'rm -rf "$tmp_dir"' EXIT
 mkdir -p "$tmp_dir/bin"
+# The corpus files the functions write go to the test's own folder, never the account's cache.
+export XDG_CACHE_HOME="$tmp_dir/cache"
 dump_file="$tmp_dir/child-env"
 
 # The dump path is baked into the script text rather than passed through the
@@ -29,7 +31,7 @@ cat > "$tmp_dir/bin/claude" <<FAKE
 print -r -- "ARGS: \$*" > "$dump_file"
 env >> "$dump_file"
 rm -f "$prompt_file"
-[[ "\$1" == --append-system-prompt ]] && print -r -- "\$2" > "$prompt_file"
+[[ "\$1" == --append-system-prompt ]] && { [[ -f "\$2" ]] && cat -- "\$2" || print -r -- "\$2"; } > "$prompt_file"
 true
 FAKE
 
@@ -189,6 +191,26 @@ for no_docs in ' ' 'Concerns (0)'; do
       "returned $omp_status; dump file $([[ -e "$dump_file" ]] && print -n written || print -n absent)"
   fi
 done
+cp "$tmp_dir/pd-with-documents" "$tmp_dir/bin/prime-directive"
+
+# 2026-12-15: nerdo's corpus reached 131,116 bytes, over Linux's 131,072-byte limit for one argument
+# (MAX_ARG_STRLEN), and the harness failed with "argument list too long". omp's --append-system-prompt takes a file's
+# path and reads the file, so the corpus goes as a file.
+cat > "$tmp_dir/bin/omp" <<FAKE
+#!/usr/bin/env zsh
+rm -f "$prompt_file"
+[[ "\$1" == --append-system-prompt && -f "\$2" ]] && cat -- "\$2" > "$prompt_file"
+true
+FAKE
+chmod +x "$tmp_dir/bin/omp"
+empty=""
+big_corpus="<prime-directive:document path=\"/fake.md\"> ${(l:200000::x:)empty}"
+print -r -- "#!/usr/bin/env zsh"$'\n'"print -r -- '$big_corpus'" > "$tmp_dir/bin/prime-directive"
+rm -f "$prompt_file"
+omp >/dev/null 2>&1
+received=0; [[ -e "$prompt_file" ]] && received="$(wc -c < "$prompt_file" | tr -d ' ')"
+[[ "$received" == "${#big_corpus}" ]] && pass "omp hands the binary a corpus over the argument limit whole, as a file" \
+  || fail "omp hands the binary a corpus over the argument limit whole, as a file" "binary received $received bytes of ${#big_corpus}"
 cp "$tmp_dir/pd-with-documents" "$tmp_dir/bin/prime-directive"
 
 

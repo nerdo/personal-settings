@@ -84,6 +84,24 @@ _pd_init_flags() {
 # share, rounded down (51200 * 25000 / 30000 = 42666.67), and 640 takes its line
 # limit down by that share too (768 * 25000 / 30000 = 640).
 _PD_CLAUDE_CEILING_BYTES=25000
+
+# Writes $1, a corpus from `prime-directive tools initialize`, to a file and sets REPLY to its path. The harnesses get
+# the path, never the text: Linux refuses one argument or environment string over 131,072 bytes (MAX_ARG_STRLEN), and on
+# 2026-12-15 nerdo's corpus reached 131,116 bytes ("argument list too long"). The file is named by its SHA-256, written
+# whole before it gets that name, and kept 30 days after its last use. Claude Code and omp read it once, at startup.
+_pd_write_prompt_file() {
+  local dir="${XDG_CACHE_HOME:-$HOME/.cache}/prime-directive/prompts" sum tmp
+  REPLY=""
+  mkdir -p "$dir" && chmod 700 "$dir" || return 1
+  sum="$(print -rn -- "$1" | { sha256sum 2>/dev/null || shasum -a 256 } | cut -d' ' -f1)"
+  [[ -n "$sum" ]] || return 1
+  if [[ ! -s "$dir/$sum.md" ]]; then
+    tmp="$(mktemp "$dir/.write.XXXXXX")" && print -rn -- "$1" > "$tmp" && mv -f "$tmp" "$dir/$sum.md" || return 1
+  fi
+  touch "$dir/$sum.md"
+  find "$dir" -maxdepth 1 -name '*.md' -mtime +30 -delete 2>/dev/null
+  REPLY="$dir/$sum.md"
+}
 _PD_OMP_CEILING_BYTES=42000
 _PD_OMP_LINE_CEILING_BYTES=640
 _PD_CLAUDE_SUBCOMMANDS=(agents auth auto-mode doctor gateway install mcp plugin plugins project setup-token ultrareview update upgrade)
@@ -140,6 +158,8 @@ omp() {
     echo "omp: prime-directive tools initialize returned no corpus documents (index empty or not ready?); aborting" >&2
     return 1
   fi
+  # omp's --append-system-prompt takes a file's path and reads the file ("Append text or file contents").
+  _pd_write_prompt_file "$prompt" || { echo "omp: could not write the corpus to a file; aborting" >&2; return 1; }
   with_secrets harness env -u KITTY_WINDOW_ID \
     LANGFUSE_TRACING_ENVIRONMENT="${LANGFUSE_TRACING_ENVIRONMENT:-omp}" \
     PI_LANGFUSE_MAX_STRING_LENGTH="${PI_LANGFUSE_MAX_STRING_LENGTH:-off}" \
@@ -148,7 +168,7 @@ omp() {
     PI_LANGFUSE_MAX_ARRAY_ITEMS="${PI_LANGFUSE_MAX_ARRAY_ITEMS:-off}" \
     PI_LANGFUSE_MAX_OBJECT_KEYS="${PI_LANGFUSE_MAX_OBJECT_KEYS:-off}" \
     PI_LANGFUSE_MAX_PAYLOAD_NODES="${PI_LANGFUSE_MAX_PAYLOAD_NODES:-off}" \
-    omp --append-system-prompt "$prompt" "$@"
+    omp --append-system-prompt "$REPLY" "$@"
 }
 
 # dsh (@deepseek-ai/dsh, the DeepSeek Harness): the prime-directive corpus is
