@@ -114,7 +114,7 @@ unset TSI_NTFY_TOKEN
 # Every profile is either a program's (a with-secrets command in bin/, as <program> or <program>+, or claude's own
 # command) or used only on demand with with_secrets. A new profile for a program needs its bin/ symlink, or the
 # program never gets its keys.
-on_demand=(harness openai slack coolify github-mcp)
+on_demand=(harness openai slack coolify github-mcp vercel-protolab)
 uncovered=()
 for p in ${(f)"$(grep -o '^\[profiles\.[^].]*' "$repo_dir/secretspec/secretspec.toml" | sed 's/^\[profiles\.//')"}; do
   [[ -e "$repo_dir/bin/$p" || -e "$repo_dir/bin/$p+" ]] || (( ${on_demand[(Ie)$p]} )) || uncovered+=($p)
