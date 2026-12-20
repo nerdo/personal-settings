@@ -26,9 +26,16 @@ root() { curl -sS -H 'X-Vault-Token: root' "$@"; }
 root -X POST --data '{"type":"kv","options":{"version":"2"}}' "$addr/v1/sys/mounts/kv" >/dev/null
 root -X POST --data '{"type":"approle"}' "$addr/v1/sys/auth/approle" >/dev/null
 root -X POST --data '{"type":"userpass"}' "$addr/v1/sys/auth/userpass" >/dev/null
-root -X PUT --data "$(jq -n '{policy: "path \"kv/data/dannel/*\" { capabilities = [\"create\",\"read\",\"patch\",\"list\"] }\npath \"kv/metadata/dannel/*\" { capabilities = [\"read\",\"list\"] }\npath \"kv/metadata/dannel\" { capabilities = [\"list\"] }\npath \"kv/metadata/dannel/\" { capabilities = [\"list\"] }\npath \"kv/data/shared/*\" { capabilities = [\"create\",\"read\",\"patch\",\"list\"] }\npath \"kv/metadata/shared/*\" { capabilities = [\"read\",\"list\"] }"}')" "$addr/v1/sys/policies/acl/dannel" >/dev/null
-root -X POST --data '{"token_policies":["dannel"]}' "$addr/v1/auth/approle/role/dannel" >/dev/null
-root -X POST --data '{"password":"fx-pass","token_policies":["dannel"],"token_ttl":300,"token_max_ttl":300}' "$addr/v1/auth/userpass/users/dannel" >/dev/null
+root -X PUT --data "$(jq -n '{policy: "path \"kv/data/dannel/*\" { capabilities = [\"create\",\"read\",\"patch\",\"list\"] }\npath \"kv/metadata/dannel/*\" { capabilities = [\"read\",\"list\"] }\npath \"kv/metadata/dannel\" { capabilities = [\"list\"] }\npath \"kv/metadata/dannel/\" { capabilities = [\"list\"] }\npath \"kv/data/shared/*\" { capabilities = [\"create\",\"read\",\"patch\",\"list\"] }\npath \"kv/metadata/shared/*\" { capabilities = [\"read\",\"list\"] }"}')" "$addr/v1/sys/policies/acl/dannel-write" >/dev/null
+root -X PUT --data "$(jq -n --arg policy 'path "auth/token/create-orphan" {
+  capabilities = ["update"]
+  allowed_parameters = {
+    "policies" = [["dannel-write", "default"]]
+    "ttl" = ["300s"]
+  }
+}' '{policy: $policy}')" "$addr/v1/sys/policies/acl/dannel-mint" >/dev/null
+root -X POST --data '{"token_policies":["dannel-write"]}' "$addr/v1/auth/approle/role/dannel" >/dev/null
+root -X POST --data '{"password":"fx-pass","token_policies":["dannel-write","dannel-mint"],"token_ttl":28800,"token_max_ttl":28800}' "$addr/v1/auth/userpass/users/dannel" >/dev/null
 role_id=$(root "$addr/v1/auth/approle/role/dannel/role-id" | jq -r .data.role_id)
 secret_id=$(root -X POST "$addr/v1/auth/approle/role/dannel/secret-id" | jq -r .data.secret_id)
 
@@ -77,6 +84,11 @@ out="$(sec set kv/dannel/github GITHUB_MCP_TOKEN 2>&1 <<< "fx-secret-out")"
 [[ $out != *fx-pass* ]] && pass "sec set prints no password" || fail "sec set prints no password" "output contained the password"
 
 [[ -s $cache ]] && pass "sec set caches the write token" || fail "sec set caches the write token" "cache missing: $cache"
+child_tok=$(jq -r .token "$cache")
+child_caps=$(curl -sS -H @<(printf 'X-Vault-Token: %s\n' "$child_tok") -X POST --data '{"paths":["auth/token/create","auth/token/create-orphan","kv/data/dannel/x"]}' "$addr/v1/sys/capabilities-self" | jq -c .data)
+[[ $child_caps == *'"auth/token/create":["deny"]'* && $child_caps == *'"auth/token/create-orphan":["deny"]'* && $child_caps == *'"kv/data/dannel/x":["create","list","patch","read"]'* ]] && pass "the cached write token is a short token that cannot mint more tokens" || fail "the cached write token is a short token that cannot mint more tokens" "capabilities: $child_caps"
+child_ttl=$(curl -sS -H @<(printf 'X-Vault-Token: %s\n' "$child_tok") "$addr/v1/auth/token/lookup-self" | jq -r '.data.ttl')
+[[ $child_ttl -le 300 && $child_ttl -ge 290 ]] && pass "the cached write token has a 300-second TTL" || fail "the cached write token has a 300-second TTL" "ttl: $child_ttl"
 unset SEC_TEST_PASSWORD
 print -rn -- "fx-cached" | sec set kv/dannel/github GITHUB_CACHED_TOKEN >/dev/null 2>&1
 [[ "$(stored kv/dannel/github GITHUB_CACHED_TOKEN)" == fx-cached ]] && pass "sec set reuses a valid cached write token without prompting" \

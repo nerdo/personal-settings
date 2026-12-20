@@ -54,7 +54,7 @@ _sec_cache_valid() {
 }
 
 _sec_login() {  # A ACCOUNT CACHE
-  local A=$1 account=$2 cache=$3 pw resp now ok=0
+  local A=$1 account=$2 cache=$3 pw resp child now ok=0 policy="${account}-write"
   if [[ -n ${SEC_TEST_PASSWORD:-} ]]; then
     pw=$SEC_TEST_PASSWORD
   elif [[ -r /dev/tty ]]; then
@@ -66,18 +66,30 @@ _sec_login() {  # A ACCOUNT CACHE
     return 1
   fi
   resp=$(mktemp "${cache:h}/.sec-login.XXXXXX") || { unset pw; return 1; }
+  child=$(mktemp "${cache:h}/.sec-child.XXXXXX") || { unset pw; rm -f "$resp"; return 1; }
   jq -n --rawfile p <(print -rn -- "$pw") '{password: $p}' \
     | curl -sS -X POST --data @- "$A/auth/userpass/login/$account" > "$resp" || ok=$?
   unset pw
-  now=$(date +%s)
-  ( umask 077; jq --argjson now "$now" 'if .auth.client_token then {token: .auth.client_token, expires_at: ($now + (.auth.lease_duration // 300))} else empty end' "$resp" > "$cache" ) 2>/dev/null
-  chmod 600 "$cache" 2>/dev/null
-  if (( ok != 0 )) || [[ ! -s $cache ]] || ! jq -e '.token' "$cache" >/dev/null 2>&1; then
+  if (( ok != 0 )) || ! jq -e '.auth.client_token' "$resp" >/dev/null 2>&1; then
     print -u2 "sec: OpenBao login as $account failed: $(jq -c '.errors // .' "$resp" 2>/dev/null)"
-    rm -f "$resp" "$cache"
+    rm -f "$resp" "$child" "$cache"
     return 1
   fi
-  rm -f "$resp"
+  # Mint the short-lived CLI token, then revoke the long-lived userpass login token.
+  jq -nc --arg p "$policy" '{ttl:"300s", policies:[$p,"default"]}' \
+    | curl -sS -H @<(jq -r '"X-Vault-Token: " + .auth.client_token' "$resp") \
+        -X POST --data @- "$A/auth/token/create-orphan" > "$child" || true
+  curl -sS -H @<(jq -r '"X-Vault-Token: " + .auth.client_token' "$resp") \
+    -o /dev/null -X POST "$A/auth/token/revoke-self" || true
+  now=$(date +%s)
+  ( umask 077; jq --argjson now "$now" 'if .auth.client_token then {token: .auth.client_token, expires_at: ($now + (.auth.lease_duration // 300))} else empty end' "$child" > "$cache" ) 2>/dev/null
+  chmod 600 "$cache" 2>/dev/null
+  if [[ ! -s $cache ]] || ! jq -e '.token' "$cache" >/dev/null 2>&1; then
+    print -u2 "sec: could not create the 300-second write token for $account: $(jq -c '.errors // .' "$child" 2>/dev/null)"
+    rm -f "$resp" "$child" "$cache"
+    return 1
+  fi
+  rm -f "$resp" "$child"
   return 0
 }
 

@@ -21,7 +21,8 @@ shell. Names and paths only; values never live in this repository.
   other fields and clears SecretSpec's cache), and `sec logout` (revoke and remove the cached write token). Reads
   use the AppRole login in the keyring. Writes log in through `userpass` as the account named by `SEC_ACCOUNT` or
   `~/.config/strflt/openbao-account` (for example `dannel` or `tsi`), ask for that account's OpenBao password at a
-  hidden prompt, and cache the 5-minute write token in a mode-600 file under `SEC_TOKEN_DIR`, `$XDG_RUNTIME_DIR` or
+  hidden prompt, create a 300-second orphan token with policy `<account>-write` and `default`, revoke the userpass
+  login token, and cache the 300-second token in a mode-600 file under `SEC_TOKEN_DIR`, `$XDG_RUNTIME_DIR` or
   `~/.cache/strflt`; later writes reuse it until it expires. PATH is the whole OpenBao path, mount first, and
   nothing is put in front of it: `sec set kv/dannel/neon/app/production DATABASE_URL`. Any path the login may use
   works, not only `kv/dannel/…`; a path it cannot read fails with a message naming the path. Old versions and
