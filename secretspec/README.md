@@ -18,9 +18,14 @@ shell. Names and paths only; values never live in this repository.
 - [`sec.zsh`](sec.zsh): `sec` to read and change keys in OpenBao without a value on a command line, in history or
   on screen: `sec ls PATH`, `sec fields PATH`, `sec get PATH FIELD` (clipboard at a terminal, cleared after 45 s;
   stdout in a pipe), `sec set PATH FIELD` (from a pipe, `pbpaste | sec set …`, or a hidden prompt; keeps the item's
-  other fields and clears SecretSpec's cache). PATH is the whole OpenBao path, mount first, and nothing is put in
-  front of it: `sec set kv/dannel/neon/app/production DATABASE_URL`. Any path the login may use works, not only
-  `kv/dannel/…`; a path it cannot read fails with a message naming the path. Old versions and rollback: the web interface or `bao kv rollback`.
+  other fields and clears SecretSpec's cache), and `sec logout` (revoke and remove the cached write token). Reads
+  use the AppRole login in the keyring. Writes log in through `userpass` as the account named by `SEC_ACCOUNT` or
+  `~/.config/strflt/openbao-account` (for example `dannel` or `tsi`), ask for that account's OpenBao password at a
+  hidden prompt, and cache the 5-minute write token in a mode-600 file under `SEC_TOKEN_DIR`, `$XDG_RUNTIME_DIR` or
+  `~/.cache/strflt`; later writes reuse it until it expires. PATH is the whole OpenBao path, mount first, and
+  nothing is put in front of it: `sec set kv/dannel/neon/app/production DATABASE_URL`. Any path the login may use
+  works, not only `kv/dannel/…`; a path it cannot read fails with a message naming the path. Old versions and
+  rollback: the web interface or `bao kv rollback`.
 
 To rotate a key: `pbpaste | sec set kv/dannel/<item> <FIELD>`, then check the command that uses it.
 

@@ -25,8 +25,10 @@ for i in {1..100}; do curl -s -o /dev/null "$addr/v1/sys/health" && break; sleep
 root() { curl -sS -H 'X-Vault-Token: root' "$@"; }
 root -X POST --data '{"type":"kv","options":{"version":"2"}}' "$addr/v1/sys/mounts/kv" >/dev/null
 root -X POST --data '{"type":"approle"}' "$addr/v1/sys/auth/approle" >/dev/null
-root -X PUT --data "$(jq -n '{policy: "path \"kv/data/dannel/*\" { capabilities = [\"create\",\"read\",\"update\",\"patch\"] }\npath \"kv/metadata/dannel/*\" { capabilities = [\"read\",\"list\"] }\npath \"kv/metadata/dannel/\" { capabilities = [\"list\"] }\npath \"kv/data/shared/*\" { capabilities = [\"create\",\"read\",\"update\",\"patch\"] }\npath \"kv/metadata/shared/*\" { capabilities = [\"read\",\"list\"] }"}')" "$addr/v1/sys/policies/acl/dannel" >/dev/null
+root -X POST --data '{"type":"userpass"}' "$addr/v1/sys/auth/userpass" >/dev/null
+root -X PUT --data "$(jq -n '{policy: "path \"kv/data/dannel/*\" { capabilities = [\"create\",\"read\",\"patch\",\"list\"] }\npath \"kv/metadata/dannel/*\" { capabilities = [\"read\",\"list\"] }\npath \"kv/metadata/dannel\" { capabilities = [\"list\"] }\npath \"kv/metadata/dannel/\" { capabilities = [\"list\"] }\npath \"kv/data/shared/*\" { capabilities = [\"create\",\"read\",\"patch\",\"list\"] }\npath \"kv/metadata/shared/*\" { capabilities = [\"read\",\"list\"] }"}')" "$addr/v1/sys/policies/acl/dannel" >/dev/null
 root -X POST --data '{"token_policies":["dannel"]}' "$addr/v1/auth/approle/role/dannel" >/dev/null
+root -X POST --data '{"password":"fx-pass","token_policies":["dannel"],"token_ttl":300,"token_max_ttl":300}' "$addr/v1/auth/userpass/users/dannel" >/dev/null
 role_id=$(root "$addr/v1/auth/approle/role/dannel/role-id" | jq -r .data.role_id)
 secret_id=$(root -X POST "$addr/v1/auth/approle/role/dannel/secret-id" | jq -r .data.secret_id)
 
@@ -43,6 +45,10 @@ print -r -- \"\$*\" >> '$calls'" > "$tmp_dir/bin/secretspec"
 chmod +x "$tmp_dir/bin/"*
 PATH="$tmp_dir/bin:$PATH"
 export SEC_BAO_ADDR="$addr"
+export SEC_ACCOUNT=dannel
+export SEC_TOKEN_DIR="$tmp_dir/token-cache"
+export SEC_TEST_PASSWORD=fx-pass
+cache="$SEC_TOKEN_DIR/sec-write-dannel.json"
 
 source "$repo_dir/secretspec/sec.zsh"
 
@@ -68,6 +74,38 @@ rg -q -- 'cache clear' "$calls" 2>/dev/null && pass "sec set clears SecretSpec's
 
 out="$(sec set kv/dannel/github GITHUB_MCP_TOKEN 2>&1 <<< "fx-secret-out")"
 [[ $out != *fx-secret-out* ]] && pass "sec set prints no value" || fail "sec set prints no value" "output contained the value"
+[[ $out != *fx-pass* ]] && pass "sec set prints no password" || fail "sec set prints no password" "output contained the password"
+
+[[ -s $cache ]] && pass "sec set caches the write token" || fail "sec set caches the write token" "cache missing: $cache"
+unset SEC_TEST_PASSWORD
+print -rn -- "fx-cached" | sec set kv/dannel/github GITHUB_CACHED_TOKEN >/dev/null 2>&1
+[[ "$(stored kv/dannel/github GITHUB_CACHED_TOKEN)" == fx-cached ]] && pass "sec set reuses a valid cached write token without prompting" \
+  || fail "sec set reuses a valid cached write token without prompting" "stored: $(stored kv/dannel/github GITHUB_CACHED_TOKEN)"
+
+export SEC_TEST_PASSWORD=fx-pass
+jq --argjson past 0 '.expires_at = 0' "$cache" > "$cache.tmp" && mv "$cache.tmp" "$cache"
+unset SEC_TEST_PASSWORD
+err=$(print -rn -- "x" | sec set kv/dannel/github GITHUB_EXPIRED_TOKEN 2>&1 >/dev/null)
+[[ $err == *"OpenBao password"* && $err == *"dannel"* ]] && pass "the password prompt names the account" \
+  || fail "the password prompt names the account" "stderr: $err"
+print -rn -- "fx-expired" | sec set kv/dannel/github GITHUB_EXPIRED_TOKEN >/dev/null 2>&1; code=$?
+(( code != 0 )) && pass "sec set requires the password after the cached token expires" \
+  || fail "sec set requires the password after the cached token expires" "exit $code"
+
+export SEC_TEST_PASSWORD=fx-pass
+print -rn -- "fx-fresh" | sec set kv/dannel/github GITHUB_FRESH_TOKEN >/dev/null 2>&1
+[[ "$(stored kv/dannel/github GITHUB_FRESH_TOKEN)" == fx-fresh ]] && pass "sec set logs in again after the cached token expires" \
+  || fail "sec set logs in again after the cached token expires" "stored: $(stored kv/dannel/github GITHUB_FRESH_TOKEN)"
+
+jq '.token = "invalid-token" | .expires_at = 9999999999' "$cache" > "$cache.tmp" && mv "$cache.tmp" "$cache"
+print -rn -- "fx-recovered" | sec set kv/dannel/github GITHUB_RECOVERED_TOKEN >/dev/null 2>&1
+[[ "$(stored kv/dannel/github GITHUB_RECOVERED_TOKEN)" == fx-recovered ]] && pass "sec set logs in again when a cached token is refused" \
+  || fail "sec set logs in again when a cached token is refused" "stored: $(stored kv/dannel/github GITHUB_RECOVERED_TOKEN)"
+
+print -rn -- "fx-logout" | sec set kv/dannel/github GITHUB_LOGOUT_TOKEN >/dev/null 2>&1
+before=$(tokens); sec logout >/dev/null 2>&1; after=$(tokens)
+[[ ! -e $cache ]] && pass "sec logout removes the cached write token" || fail "sec logout removes the cached write token" "cache still exists"
+(( after < before )) && pass "sec logout revokes the cached write token" || fail "sec logout revokes the cached write token" "tokens before $before, after $after"
 
 [[ "$(sec get kv/dannel/seeded TOKEN | cat)" == fx-seeded ]] && pass "sec get writes the value to a pipe" \
   || fail "sec get writes the value to a pipe" "pipe received something else"
