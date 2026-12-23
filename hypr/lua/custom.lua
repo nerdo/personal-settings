@@ -79,3 +79,30 @@ hl.on("hyprland.start", function()
     -- wallpaper change; this watches and puts it back. See the script header.
     hl.exec_cmd("~/personal/settings/hypr/scripts/wallpaper-per-monitor.sh --watch")
 end)
+
+-- -----------------------------------------------------
+-- Remote play: workspace 2 belongs to the fake HDMI display (HDMI-A-1).
+-- A Steam game window moves to workspace 2 only when a Steam window is already
+-- there (Steam Big Picture on HDMI-A-1); when Steam is on DP-3, games stay on
+-- the monitor Steam is on.
+-- -----------------------------------------------------
+hl.workspace_rule({
+    workspace = "2",
+    monitor = "HDMI-A-1",
+    default = true,
+})
+
+hl.on("window.open", function(w)
+    if w.class and w.class:match("^steam_app_") then
+        local steam_on_fake = false
+        for _, other in ipairs(hl.get_windows()) do
+            if other.class == "steam" and other.workspace.id == 2 then
+                steam_on_fake = true
+                break
+            end
+        end
+        if steam_on_fake then
+            hl.dispatch(hl.dsp.window.move({ window = "address:" .. w.address, workspace = "2", silent = true }))
+        end
+    end
+end)
