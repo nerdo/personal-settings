@@ -64,7 +64,8 @@ hl.workspace_rule({
     default = true,
 })
 
--- Mark the 240Hz DP-3 as the XWayland/X11 *primary* output. Hyprland enumerates
+-- Mark the 240Hz ASUS as the XWayland/X11 *primary* output (connector looked up by
+-- EDID name: connector names change between boots). Hyprland enumerates
 -- XWayland outputs in connector order (DP-2 = id 1, before DP-3 = id 2), so without
 -- this, fullscreen games target the vertical DP-2. Running xrandr also forces
 -- XWayland up early. See Hyprland issue #1428. Re-run manually if a hotplug resets it.
@@ -72,7 +73,7 @@ hl.workspace_rule({
 -- exec-once has no direct Lua equivalent; the hyprland.start event is the
 -- replacement (same semantics: fires at compositor start, not on config reload).
 hl.on("hyprland.start", function()
-    hl.exec_cmd("sleep 1 && xrandr --output DP-3 --primary")
+    hl.exec_cmd("sleep 1 && xrandr --output \"$(~/personal/settings/hypr/scripts/monitor-connector.sh PG32UCDP)\" --primary")
 
     -- Keep the portrait wallpaper on the vertical monitor. ML4W applies one
     -- wallpaper to every output, so DP-2 is overwritten at login and on each
@@ -81,14 +82,14 @@ hl.on("hyprland.start", function()
 end)
 
 -- -----------------------------------------------------
--- Remote play: workspace 2 belongs to the fake HDMI display (HDMI-A-1).
+-- Remote play: workspace 2 belongs to the fake HDMI display (matched by desc).
 -- A Steam game window moves to workspace 2 only when a Steam window is already
 -- there (Steam Big Picture on HDMI-A-1); when Steam is on DP-3, games stay on
 -- the monitor Steam is on.
 -- -----------------------------------------------------
 hl.workspace_rule({
     workspace = "2",
-    monitor = "HDMI-A-1",
+    monitor = "desc:FUE FUERAN1080240 0x624DA746",
     default = true,
 })
 

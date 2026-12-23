@@ -12,7 +12,7 @@
 
 set -uo pipefail
 
-MONITOR="${MONITOR:-DP-2}"
+MONITOR="${MONITOR:-$("$(dirname "$0")/monitor-connector.sh" XR32UMH)}"
 IMAGE="${IMAGE:-$HOME/personal/assets/wallpaper/khashayar-kouchpeydeh-FKkbWrV2SKo-unsplash.jpg}"
 SETTER="$HOME/.config/ml4w/scripts/ml4w-wallpaper"
 
