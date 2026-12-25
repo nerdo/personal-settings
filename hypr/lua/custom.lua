@@ -49,6 +49,15 @@ hl.config({
     xwayland = {
         force_zero_scaling = true,
     },
+
+    -- Start with the cursor and focus on the ASUS. Without this Hyprland uses the
+    -- first monitor it detects, which is the fake HDMI display: the desktop then
+    -- looks dead, because the cursor and the launcher are on a screen nobody can
+    -- see (2026-12-22 and 2026-12-25). Do not replace it with a focus call in
+    -- hyprland.start: that event fires before the ASUS is detected.
+    cursor = {
+        default_monitor = "desc:ASUSTek COMPUTER INC PG32UCDP S8LMQS059127",
+    },
 })
 
 -- -----------------------------------------------------
