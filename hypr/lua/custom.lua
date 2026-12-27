@@ -37,6 +37,10 @@ hl.config({
     -- Input tuning (was in conf/keyboard.conf before ml4w overwrote it).
     -- Overrides input.lua, which ML4W rewrites on update.
     input = {
+        -- ML4W sets grp:alt_shift_toggle (switch keyboard language). With it, holding
+        -- Alt and Shift together never reaches Hyprland as Alt+Shift, so every
+        -- ALT + SHIFT bind in nerdo-keybindings.lua is dead. There is only one layout.
+        kb_options = "",
         sensitivity = -0.2,
         force_no_accel = true,
         natural_scroll = true,
