@@ -1,0 +1,47 @@
+#!/usr/bin/env zsh
+# marvel-rivals: start Marvel Rivals from Steam, and start it again when its launcher refuses.
+#
+# Since the 2026-12-11 game update, the launcher often logs "Failed to start game" and exits within 5 seconds, before
+# it starts the game. The next start often works. This runs Steam's own command again after that one failure only: a
+# crash, or a game that was played and closed, is never started again.
+#
+# Steam launch options (Properties > General): SteamDeck=1 <this file> %command%
+set -u
+
+max_starts=15
+delay="${MARVEL_RIVALS_RETRY_DELAY:-1}"
+
+(( $# > 0 )) || { print -u2 "marvel-rivals: no command. Steam launch options: SteamDeck=1 ${0:A} %command%"; exit 2 }
+
+log_dir="${STEAM_COMPAT_INSTALL_PATH:-$PWD}/Log"
+[[ -d "$log_dir" ]] || print -u2 "marvel-rivals: no launcher log in $log_dir, so a refused start will not be retried"
+
+typeset -A size_before
+
+remember_logs() {
+  local file
+  size_before=()
+  for file in "$log_dir"/log_*.txt(N); do size_before[$file]=$(wc -c < "$file"); done
+}
+
+# True when the launcher logged its refusal after remember_logs: earlier runs' lines are in the same files.
+launcher_refused() {
+  local file added
+  for file in "$log_dir"/log_*.txt(N); do
+    added="$(tail -c "+$(( ${size_before[$file]:-0} + 1 ))" "$file")"
+    [[ "$added" == *"Failed to start game"* ]] && return 0
+  done
+  return 1
+}
+
+for (( start = 1; start <= max_starts; start++ )); do
+  remember_logs
+  "$@"
+  exit_status=$?
+  launcher_refused || exit $exit_status
+  print -u2 "marvel-rivals: the launcher refused start $start of $max_starts"
+  (( start < max_starts )) && sleep "$delay"
+done
+
+print -u2 "marvel-rivals: gave up after $max_starts starts. Launcher log: $log_dir"
+exit 1
